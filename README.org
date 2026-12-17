@@ -1,6 +1,6 @@
 #+TITLE: isamert.net
 #+AUTHOR: isamert
-#+EMAIL: isamertgurbuz@gmail.com
+#+EMAIL: me@isamert.net
 #+STARTUP: overview
 #+OPTIONS: html-style:nil num:nil H:4
 #+LINK: gh https://github.com/isamert/%s
@@ -1761,7 +1761,7 @@ I suppose it's absolutely important to point out these days that everything in t
 
 This website itself is just [[https://github.com/isamert/isamert.github.io][one single Org file]] and all the code is generated from it, even the code that generates the website is within that file.[fn:: I am kind of questioning if it's really worth it after my last re-design but I still think it's a good trick and shows the power of Org mode.]
 
-You can contact me at ~isamertgurbuz at gmail dot com~ if you are interested in discussing any of the posts/topics you've encountered here.
+You can contact me at [[mailto:me@isamert.net][me@isamert.net]] if you are interested in discussing any of the posts/topics you've encountered here.
 
 -----
 

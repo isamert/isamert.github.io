@@ -1849,6 +1849,12 @@ Following code exports my watchlist.org file as JSON. See [[#migrating-my-imdb-r
 #+begin_src emacs-lisp :exports none :tangle ~/.emacs.d/load/isamert-blog.el
 ;; -*- lexical-binding: t; -*-
 
+(require 'im) ;; from my dotfiles
+(require 'dash)
+(require 'ht)
+(require 'org-element)
+(require 'ob-core)
+
 (defun im-update-remote-watchlist ()
   "Update my watchlist on my website."
   (interactive)
@@ -1887,20 +1893,22 @@ This function must be called inside the root if the blog project."
                       (let ((path (f-join posters-dir (f-filename image))))
                         (copy-file (expand-file-name image) path 'overwrite)
                         (setq image (f-relative path (f-join root "docs/")))))
-                    ;; Props
-                    (setq props
-                          (ht-from-alist (map-apply
-                                          (lambda (key val)
-                                            (cons
-                                             (s-replace "-" "_" (downcase key))
-                                             (if (equal "N/A" val) nil val)))
-                                          props)))
+                    (setq props (ht-from-alist (map-apply
+                                                (lambda (key val)
+                                                  (cons
+                                                   (s-replace "-" "_" (downcase key))
+                                                   (if (equal "N/A" val) nil val)))
+                                                props)))
                     (map-put! props "image" image)
                     (map-put! props "directors" (s-split ", " (or (map-elt props "director") "") t))
                     (map-put! props "actors" (s-split ", " (or (map-elt props "actors") "") t))
                     (map-put! props "countries" (s-split ", " (or (map-elt props "country") "") t))
                     (map-put! props "genres" (s-split ", " (or (map-elt props "genre") "") t))
                     (map-put! props "tags" (s-split ":" (or (map-elt props "tags") "") t))
+                    (let ((review (isamert/watchlist-extract-review)))
+                      (map-put! props "review" (plist-get review :body))
+                      (map-put! props "review_date" (or (plist-get review :date) (map-elt props "closed")))
+                      (map-put! props "review_lang" (or (plist-get review :lang) "en")))
 
                     (map-put! props "runtime" (car (s-split " " (or (map-elt props "runtime") ""))))
                     (-let (((_ year-start year-end) (s-match "(\\([0-9]+\\)[–-]?\\([0-9]+\\)?)$" (map-elt props "item"))))
@@ -1923,6 +1931,28 @@ This function must be called inside the root if the blog project."
          (if (eq (process-exit-status proc) 0)
              (alert "Updated!" :title "watchlist.json")
            (alert "Failed to push!" :title "watchlist.json")))))))
+
+(defun isamert/watchlist-extract-review ()
+  "Return the contents of the review block under current heading."
+  (save-excursion
+    (save-restriction
+      (org-narrow-to-subtree)
+      (org-element-map (org-element-parse-buffer) 'special-block
+        (lambda (block)
+          (when (string-equal (downcase (org-element-property :type block))
+                              "review")
+            (let* ((beg (org-element-property :contents-begin block))
+                   (end (org-element-property :contents-end block))
+                   (props (org-babel-parse-header-arguments (org-element-property :parameters block) t))
+                   (body (when (and beg end)
+                           (s-trim (buffer-substring-no-properties beg end)))))
+              (list :lang (cdr (assq :lang props))
+                    :date (cdr (assq :date props))
+                    ;; TODO: The links are not properly rendered, for movie references I need something like ?id=...
+                    :body (when body
+                            (let ((org-export-use-babel nil))
+                              (org-export-string-as body 'html t)))))))
+        nil t))))
 #+end_src
 
 #+begin_comment
@@ -1969,10 +1999,7 @@ const FILTER_TYPES = [
 
 async function init() {
   await loadGlobals();
-  draw(FILTER, SORT, MOVIES);
-  if (CURRENT) {
-    showMovieDetails(MOVIES.find((x) => x.imdb_id === CURRENT));
-  }
+  draw(FILTER, SORT, MOVIES, { scrollToCurrent: true });
 }
 
 async function loadGlobals() {
@@ -1981,9 +2008,7 @@ async function loadGlobals() {
   CURRENT = params.get("id");
   SEARCH = params.get("q") ?? "";
   FILTER = Object.fromEntries(FILTER_TYPES.map(x => [x[1], params.getAll(x[1])]))
-  MOVIES = await fetch("assets/watchlist.json").then((response) =>
-    response.json()
-  );
+  MOVIES = await fetch("assets/watchlist.json").then((response) => response.json());
   SORT = params.get("sort") ?? "rating";
 }
 
@@ -1999,6 +2024,12 @@ function isFunction(x) {
 
 function isEmpty(x) {
   return x == null || x.length == 0;
+}
+
+// * Movie utils
+
+function getMovieId(movie) {
+  return movie.id ?? movie.imdb_id ?? "";
 }
 
 // * UI utils
@@ -2134,20 +2165,20 @@ function getRatingGlyph(rating) {
 // * Main UI
 
 function drawProp(name, prop) {
-  const self = a(prop, () => {
-    draw(updateFilter({ [name]: prop }), SORT, MOVIES);
-    const newElement = drawProp(name, prop);
-    self.replaceWith(newElement);
+  return a(prop, () => {
+    draw(updateFilter({ [name]: prop }), SORT, MOVIES, { scrollToCurrent: true });
   }, {
     clazz: FILTER[name]?.includes(prop) ? "selected-prop" : "normal-prop",
   });
-  return self;
 }
 
 function drawProps(name, props) {
-  return (props ?? [])
-    .flatMap((prop) => [drawProp(name, prop)])
-    .slice(0);
+  const list = el("span");
+  props.forEach((prop, index) => {
+    if (index) list.append(", ");
+    list.append(drawProp(name, prop));
+  });
+  return list;
 }
 
 function drawFilters(filters, sortBy) {
@@ -2200,11 +2231,10 @@ function drawFilters(filters, sortBy) {
     oninput: withDebounce((e) => {
       const lastCursorPos = searchBox.selectionStart;
       updateSearch(e.target.value);
-        draw(FILTER, SORT, MOVIES, () => {
-          const search = document.getElementById("search")
-          search.focus();
-          search.setSelectionRange(lastCursorPos, lastCursorPos);
-        });
+      draw(FILTER, SORT, MOVIES);
+      const search = document.getElementById("search");
+      search.focus({ preventScroll: true });
+      search.setSelectionRange(lastCursorPos, lastCursorPos);
     }, 300),
   });
 
@@ -2277,8 +2307,7 @@ function createModalItem(filterType, value) {
   });
 }
 
-function parseWatchDate(movie) {
-  const value = movie.closed || movie.watched;
+function parseOrgDate(value) {
   const match = value?.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return null;
 
@@ -2296,7 +2325,7 @@ function drawTimeline(
   pageSize = getTimelinePageSize(),
 ) {
   const watched = movies
-    .map((movie) => ({ movie, date: parseWatchDate(movie) }))
+    .map((movie) => ({ movie, date: parseOrgDate(movie.closed || movie.watched) }))
     .filter(({ date }) => date != null)
     .toSorted((a, b) => b.date - a.date);
 
@@ -2344,7 +2373,7 @@ function drawTimeline(
             : null,
         ], {
           clazz: "timeline-item",
-          onclick: () => showMovieDetails(movie),
+          onclick: () => openMovie(movie, { scroll: true }),
         })
       ),
       `timeline-items${count > pageSize ? " expanded" : ""}`,
@@ -2373,105 +2402,135 @@ function drawMoviePoster(movie) {
 function drawMovies(movies) {
   const movieRoot = container([], "movies-grid");
 
-  const items = movies.map((movie, index) =>
-    container([
-      drawMoviePoster(movie),
-      movie.rating
-        ? container([
-          div(getRatingGlyph(movie.rating), "rating-glyph"),
-          div(movie.rating, "movie-rating-value"),
-        ], "movie-rating-badge")
-        : div(""),
-    ], {
-      clazz: "movie-card",
-      id: movie.id,
-      onclick: () => showMovieDetails(movie),
-      style: `animation-delay: ${Math.min(index, 12) * 0.05}s`,
-    })
-  );
+  const items = movies.map((movie, index) => container([
+    drawMoviePoster(movie),
+    movie.rating
+      ? container([
+        div(getRatingGlyph(movie.rating), "rating-glyph"),
+        div(movie.rating, "movie-rating-value"),
+      ], "movie-rating-badge")
+      : div(""),
+  ], {
+    clazz: "movie-card",
+    id: getMovieId(movie),
+    onclick: (e) => showMovieDetails(movie, e.currentTarget),
+    style: `animation-delay: ${Math.min(index, 12) * 0.05}s`,
+  }));
 
   movieRoot.append(...items);
   return movieRoot;
 }
 
-function showMovieDetails(movie) {
-  CURRENT = movie.imdb_id;
-  updateURLParam("id", CURRENT);
+function positionMovieDetails(card, details) {
+  details.remove();
+  let last = card;
+  const top = card.offsetTop;
+  while (last.nextElementSibling?.offsetTop === top) {
+    last = last.nextElementSibling;
+  }
+  details.style.setProperty("--poster-center", `${card.offsetLeft + card.offsetWidth / 2}px`);
+  last.after(details);
+}
 
-  const modal = container([], "modal movie-detail-modal");
-  const modalContent = container([], "modal-content detail-content");
-  const onClose = () => {
-    modal.remove();
-    updateURLParam("id", null);
-    CURRENT = null;
+window.addEventListener("resize", () => {
+  const card = document.querySelector(".movie-card.is-open");
+  if (card) {
+    positionMovieDetails(card, document.querySelector(".movie-details"))
   };
+});
 
-  const closeBtn = div("×", {
-    clazz: "modal-close",
-    onclick: onClose,
+function openMovie(movie, { scroll = false } = {}) {
+  if (!movie) {
+    return;
+  }
+
+  const card = document.getElementById(getMovieId(movie));
+  if (!card) {
+    return;
+  }
+
+  if (!card.classList.contains("is-open")) {
+    showMovieDetails(movie, card);
+  }
+
+  if (scroll) {
+    card.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+}
+
+function showMovieDetails(movie, card) {
+  const previous = document.querySelector(".movie-card.is-open");
+  previous?.classList.remove("is-open");
+  document.querySelector(".movie-details")?.remove();
+  const id = previous === card ? null : getMovieId(movie);
+  if (id !== CURRENT) {
+    CURRENT = id;
+    updateURLParam("id", CURRENT);
+  }
+  if (previous === card) {
+    return
+  };
+  card.classList.add("is-open");
+
+  const yearSuffix = movie.item.match(/\s+\((\d{4}(?:[–-]\d{0,4})?)\)$/);
+  const title = yearSuffix ? movie.item.slice(0, yearSuffix.index) : movie.item;
+  const year = yearSuffix?.[1] || movie.year;
+  const facts = [
+    year,
+    /^\d+$/.test(movie.runtime) ? `${movie.runtime} min` : movie.runtime,
+    !isEmpty(movie.genres) && drawProps("genres", movie.genres),
+  ];
+  const ratings = [
+    movie.rating && `My rating ${movie.rating}/10`,
+    movie.imdb_rating && `IMDb ${movie.imdb_rating}/10`,
+    movie.metascore && `Metascore ${movie.metascore}/100`,
+  ];
+  const added = prettyDate(movie.created_at);
+  const watched = prettyDate(movie.closed || movie.watched);
+  const dates = [added && `Added ${added}`, watched && `Watched ${watched}`];
+
+  const panel = container([
+    h2(title),
+    detailLine(facts),
+    detailLine(ratings),
+    div(movie.plot || "No plot available", "detail-plot"),
+    !isEmpty(movie.directors)
+      ? container([
+        div(movie.directors.length === 1 ? "Director" : "Directors", "detail-label"),
+        drawProps("directors", movie.directors),
+      ], "detail-row")
+      : null,
+    !isEmpty(movie.actors)
+      ? container([div("Cast", "detail-label"), drawProps("actors", movie.actors)], "detail-row")
+      : null,
+    detailLine(dates),
+  ], "detail-panel");
+
+  if (movie.review) {
+    const review = el("article");
+    review.append(el("hr"), div(null, {
+      clazz: "detail-review",
+      innerHTML: movie.review,
+    }));
+    panel.append(review);
+  }
+
+  const details = container([container([panel], "detail-reveal")], "movie-details");
+  positionMovieDetails(card, details);
+}
+
+function detailLine(items) {
+  const line = div(null, "detail-meta");
+  items.filter(Boolean).forEach((item, index) => {
+    if (index) line.append(" · ");
+    line.append(isString(item) ? el("span", item, "detail-value") : item);
   });
+  return line;
+}
 
-  modalContent.append(
-    closeBtn,
-    container([
-      img(movie.image, "detail-poster"),
-      container([
-        h2(movie.item),
-        container([
-          movie.rating
-            ? container([
-              div(getRatingGlyph(movie.rating), "rating-glyph"),
-              div(movie.rating),
-            ], "detail-rating")
-            : null,
-          movie.imdb_rating
-            ? container(
-              [div("IMDb", "rating-source"), div(movie.imdb_rating)],
-              "detail-rating",
-            )
-            : null,
-          movie.metascore
-            ? container(
-              [div("M", "rating-source"), div(movie.metascore)],
-              "detail-rating",
-            )
-            : null,
-        ], "detail-ratings"),
-        container([
-          div(`${movie.year || ""}`, "detail-meta-text"),
-          div("·", "detail-meta-text"),
-          div(`${movie.runtime || ""} min`, "detail-meta-text"),
-          div("·", "detail-meta-text"),
-          ...drawProps("genres", movie.genres),
-        ], "detail-meta"),
-        div(movie.plot || "No plot available", "detail-plot"),
-        !isEmpty(movie.directors)
-          ? container([
-            div("Directors: ", "detail-label"),
-            ...drawProps("directors", movie.directors),
-          ], "detail-row")
-          : null,
-        !isEmpty(movie.actors)
-          ? container([
-            div("Cast: ", "detail-label"),
-            ...drawProps("actors", movie.actors),
-          ], "detail-row")
-          : null,
-        container([
-          movie.created_at ? div(`Added ← ${movie.created_at}`) : null,
-          movie.closed ? div(`Finished → ${movie.closed || movie.watched}`) : null,
-        ], "detail-date"),
-      ], "detail-info"),
-    ], "detail-layout"),
-  );
-
-  modal.appendChild(modalContent);
-  document.body.appendChild(modal);
-
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) {
-      onClose();
-    }
+function prettyDate(value) {
+  return parseOrgDate(value)?.toLocaleDateString("en-GB", {
+    day: "numeric", month: "short", year: "numeric",
   });
 }
 
@@ -2487,7 +2546,7 @@ function matchesSearch(movie, query) {
   return terms.every((term) => haystack.includes(term));
 }
 
-function draw(filters, sortBy, movies, then) {
+function draw(filters, sortBy, movies, { scrollToCurrent = false } = {}) {
   const root = document.getElementById("movie-list");
   root.innerHTML = "";
 
@@ -2524,8 +2583,9 @@ function draw(filters, sortBy, movies, then) {
   if (timeline) root.appendChild(timeline);
   root.appendChild(drawMovies(filteredAndSortedMovies));
 
-  if (then) {
-    then();
+  if (CURRENT) {
+    const movie = filteredAndSortedMovies.find((x) => getMovieId(x) === CURRENT || x.imdb_id === CURRENT);
+    openMovie(movie, { scroll: scrollToCurrent });
   }
 }
 
@@ -2994,10 +3054,17 @@ section:has(#movie-list) {
    Movies Grid
    ======================================== */
 .movies-grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--card-min-width), 1fr));
   column-gap: var(--space-2xl);
-  row-gap: var(--space-xl);
+  --row-gap: var(--space-xl);
+  margin-bottom: calc(-1 * var(--row-gap));
+}
+
+/* Keep row spacing on the items so the accordion can start at zero height. */
+.movies-grid > * {
+  margin-bottom: var(--row-gap);
 }
 
 /* ========================================
@@ -3115,6 +3182,138 @@ section:has(#movie-list) {
 
 .movie-rating-value {
   opacity: 0.92;
+}
+
+/* ========================================
+   Inline Movie Details
+   ======================================== */
+
+.movie-details {
+  grid-column: 1 / -1;
+}
+
+.movie-card.is-open {
+  scroll-margin-top: var(--space-2xl);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--color-primary-muted), var(--shadow-xl);
+}
+
+.movie-details {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr;
+  min-width: 0;
+}
+
+.detail-reveal {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.detail-panel {
+  padding: var(--space-2xl);
+  color: var(--text);
+  background:
+    radial-gradient(ellipse 280px 140px at var(--poster-center) 0,
+      var(--color-primary-light), transparent),
+    var(--color-bg-subtle);
+  border: 1px solid var(--color-primary-muted);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-base);
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.movie-details::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: var(--poster-center);
+  transform: translateX(-50%);
+  border: 9px solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--accent);
+}
+
+.movie-details h2 {
+  margin: 0;
+  color: var(--bright);
+  font: var(--font-semibold) var(--text-2xl)/var(--leading-tight) var(--mono);
+}
+
+.detail-meta,
+.detail-row {
+  margin-top: var(--space-xs);
+  color: var(--subtle);
+  font: var(--text-xs)/var(--leading-normal) var(--mono);
+}
+
+.detail-panel > div:empty {
+  display: none;
+}
+
+.detail-meta > .detail-value {
+  white-space: nowrap;
+}
+
+.detail-row {
+  display: grid;
+  grid-template-columns: 10ch minmax(0, 1fr);
+}
+
+.detail-label {
+  color: var(--text);
+}
+
+.movie-details a {
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+.movie-details .normal-prop {
+  color: inherit;
+  border: 0;
+}
+
+.movie-details .normal-prop:hover,
+.movie-details .normal-prop:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.movie-details article hr {
+  margin: var(--space-2xl) 0;
+  background: linear-gradient(90deg,
+    transparent,
+    var(--color-primary-muted) calc(50% - 1.2em),
+    transparent calc(50% - 1.2em) calc(50% + 1.2em),
+    var(--color-primary-muted) calc(50% + 1.2em),
+    transparent);
+}
+
+.movie-details article hr::after {
+  background: transparent;
+}
+
+.detail-plot,
+.detail-review {
+  max-width: 75ch;
+  margin: var(--space-md) 0;
+  font-size: 1rem;
+}
+
+.detail-review {
+  margin-bottom: 0;
+  color: var(--bright);
+}
+
+.detail-review p {
+  margin: 0;
+}
+
+.detail-review p + p {
+  margin-top: var(--space-md);
 }
 
 /* ========================================
@@ -3253,143 +3452,8 @@ section:has(#movie-list) {
 }
 
 /* ========================================
-   Movie Detail Modal
-   ======================================== */
-.movie-detail-modal .modal-content {
-  max-width: var(--modal-width-lg);
-  padding: 0;
-}
-
-.detail-layout {
-  display: flex;
-  gap: var(--space-2xl);
-  padding: var(--space-2xl);
-}
-
-.detail-poster {
-  flex-shrink: 0;
-  width: var(--poster-width);
-  border: 1px solid rgb(var(--accent-rgb) / 0.22);
-  border-radius: var(--radius-md);
-  box-shadow:
-    var(--shadow-lg),
-    0 0 18px rgb(var(--accent-rgb) / 0.08);
-}
-
-.detail-info {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.detail-info h2 {
-  margin: 0;
-  color: var(--color-text);
-  font-size: var(--text-2xl);
-  font-weight: var(--font-semibold);
-}
-
-.detail-ratings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-}
-
-.detail-rating {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px var(--space-md);
-  background: rgb(var(--accent-rgb) / 0.065);
-  border: 1px solid rgb(var(--accent-rgb) / 0.16);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  font-weight: var(--font-semibold);
-}
-
-.detail-rating .rating-glyph,
-.detail-rating .rating-source {
-  color: var(--color-primary);
-  font-size: var(--text-lg);
-}
-
-.detail-rating .rating-source {
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-}
-
-.detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-lg);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.detail-plot {
-  padding: var(--space-md);
-  background: var(--color-bg-subtle);
-  border-left: 3px solid var(--color-primary);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-size: var(--text-base);
-  line-height: var(--leading-relaxed);
-}
-
-.detail-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-base);
-  line-height: 1.8;
-}
-
-.detail-label {
-  color: var(--color-text-secondary);
-  font-weight: var(--font-semibold);
-}
-
-.detail-date {
-  margin-top: auto;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-}
-
-/* ========================================
    Props & Tags
    ======================================== */
-.detail-meta-text {
-  display: inline-block;
-  padding: var(--space-xs) 0;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-base);
-  line-height: 1.4;
-  text-decoration: none;
-  transition: all var(--transition-fast);
-}
-
-.detail-row a,
-.normal-prop,
-.selected-prop {
-  display: inline-block;
-  padding: var(--space-xs) 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-  text-decoration: none;
-  transition: all var(--transition-fast);
-}
-
-.detail-row a {
-  background: var(--color-primary-muted);
-  color: var(--color-primary-hover);
-}
-
-.detail-row a:hover {
-  background: rgb(var(--accent-rgb) / 0.3);
-}
 
 .normal-prop {
   padding: var(--space-xs) 10px;
@@ -3488,20 +3552,15 @@ section:has(#movie-list) {
   }
 
   .movies-grid {
-    gap: var(--space-md);
+    --row-gap: var(--space-md);
+    column-gap: var(--space-md);
   }
 
-  .detail-layout {
-    flex-direction: column;
-    padding: var(--space-xl);
+  .detail-panel {
+    padding: var(--space-lg);
   }
 
-  .detail-poster {
-    max-width: 300px;
-    margin: 0 auto;
-  }
-
-  .detail-info h2 {
+  .movie-details h2 {
     font-size: var(--text-xl);
   }
 }
@@ -3549,19 +3608,6 @@ section:has(#movie-list) {
     width: 95%;
     padding: var(--space-lg);
     border-radius: var(--radius-md);
-  }
-
-  .detail-layout {
-    padding: var(--space-lg);
-  }
-
-  .detail-ratings {
-    gap: var(--space-sm);
-  }
-
-  .detail-rating {
-    padding: var(--space-xs) var(--space-sm);
-    font-size: var(--text-xs);
   }
 }
 `;

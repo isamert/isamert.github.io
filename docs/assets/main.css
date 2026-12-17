@@ -824,6 +824,24 @@ article img {
   );
 }
 
+/* * Comments */
+
+.comment-invitation {
+  margin: 2rem auto 1rem;
+  color: var(--subtle);
+  font-size: 1.1rem;
+  font-style: italic;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.comment-invitation a {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  font-style: normal;
+  white-space: nowrap;
+}
+
 /* * Responsive stuff */
 
 @media (max-width: 768px) {

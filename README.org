@@ -1250,6 +1250,24 @@ article img {
   );
 }
 
+/* * Comments */
+
+.comment-invitation {
+  margin: 2rem auto 1rem;
+  color: var(--subtle);
+  font-size: 1.1rem;
+  font-style: italic;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.comment-invitation a {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  font-style: normal;
+  white-space: nowrap;
+}
+
 /* * Responsive stuff */
 
 @media (max-width: «constant("TABLET_WIDTH")») {
@@ -1291,6 +1309,10 @@ article img {
 @media (max-width: «constant("TABLET_WIDTH")») {
   article h2::before {
     content: none;
+  }
+
+  article ul {
+    padding-inline-start: 1rem;
   }
 }
 
@@ -1630,15 +1652,22 @@ This is the post template, post pages will be generated based on this.
     </ul>
   </div>
 
-  <div id="comments">
-    <script src="https://utteranc.es/client.js"
-            repo="isamert/isamert.github.io"
-            issue-term="pathname"
-            label="> 💬"
-            theme="github-dark"
-            crossorigin="anonymous"
-            defer>
-    </script>
+
+  <div>
+    <p class="comment-invitation">
+      Thoughts? Leave a comment below or write to
+      <a href="mailto:reply@isamert.net?subject=${(url-hexify-string (concat "Re: " title))}">reply@isamert.net</a>
+    </p>
+    <div id="comments">
+      <script src="https://utteranc.es/client.js"
+              repo="isamert/isamert.github.io"
+              issue-term="pathname"
+              label="> 💬"
+              theme="github-dark"
+              crossorigin="anonymous"
+              defer>
+      </script>
+    </div>
   </div>
 «template-footer»
 #+end_src

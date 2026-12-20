@@ -519,8 +519,7 @@ a:hover {
 }
 
 .org-center {
-  display: flex;
-  justify-content: center;
+  text-align: center;
 }
 
 /* * Header */
@@ -1177,7 +1176,6 @@ article table .org-right {
 }
 
 article table .org-center {
-  display: table-cell;
   text-align: center;
 }
 

@@ -1873,6 +1873,16 @@ All of my dotfiles, exported automatically from my [[https://github.com/isamert/
 Following code exports my watchlist.org file as JSON. See [[#migrating-my-imdb-ratings-list-and-watch-list-into-org-mode][Migrating my IMDb ratings list and watch list into org-mode]] to learn more about my watchlist.org file format. This gets to run by a systemd timer.
 #+end_comment
 
+#+begin_export html
+  <link rel="stylesheet" href="/assets/watchlist.css">
+  <div id="movie-list">Loading...</div>
+  <script src="/assets/watchlist.js" defer></script>
+#+end_export
+
+#+begin_comment
+This is the code that runs on my computer periodically and exports my watchlist data as JSON and commits to the repository:
+#+end_comment
+
 #+begin_src emacs-lisp :exports none :tangle ~/.emacs.d/load/isamert-blog.el
 ;; -*- lexical-binding: t; -*-
 
@@ -2000,7 +2010,7 @@ A review block is something like the following:
 #+end_src
 
 #+begin_comment
-Following code uses the exported watchlist JSON movies data and populates the page.
+Following code uses the exported watchlist JSON movies data and populates the page:
 #+end_comment
 
 #+begin_src js :tangle docs/assets/watchlist.js :exports none :noweb yes
@@ -2686,32 +2696,19 @@ function updateSort(sortBy) {
   return SORT;
 }
 
-// * Style
+// * Main
 
-const style = el("style");
-style.innerHTML = `
+void init();
+#+end_src
+
+#+begin_comment
+Well, bunch of CSS:
+#+end_comment
+
+#+begin_src css :tangle docs/assets/watchlist.css :exports none :noweb yes
 :root {
-  --color-primary: var(--accent);
-  --color-primary-hover: var(--link-hover);
-  --color-primary-light: rgb(var(--accent-rgb) / 0.12);
-  --color-primary-muted: rgb(var(--accent-rgb) / 0.18);
-
-  --color-text: var(--bright);
-  --color-text-secondary: var(--text);
-  --color-text-muted: var(--subtle);
-  --color-text-faint: var(--muted);
-
-  --color-bg: var(--bg);
-  --color-bg-subtle: rgb(var(--accent-rgb) / 0.055);
-  --color-bg-muted: var(--rule);
-  --color-bg-overlay: var(--bg);
-
-  --color-border: var(--rule);
-  --color-border-input: var(--muted);
-
-  --color-success: var(--syntax-addition);
-  --color-warning: var(--syntax-variable);
-  --color-info: var(--syntax-number);
+  --highlight: rgb(var(--accent-rgb) / 0.055);
+  --outline: rgb(var(--accent-rgb) / 0.18);
 
   /* Spacing */
   --space-xs: 4px;
@@ -2729,71 +2726,38 @@ style.innerHTML = `
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
 
-  --font-normal: 400;
   --font-medium: 500;
   --font-semibold: 600;
-
-  --leading-tight: 1.3;
-  --leading-normal: 1.5;
-  --leading-relaxed: 1.6;
 
   /* Borders */
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px rgb(var(--accent-rgb) / 0.08);
-  --shadow-md: 0 1px 3px rgb(var(--accent-rgb) / 0.14), 0 1px 2px rgb(var(--accent-rgb) / 0.08);
-  --shadow-lg: 0 4px 12px rgb(var(--accent-rgb) / 0.16);
-  --shadow-xl: 0 10px 20px rgb(var(--accent-rgb) / 0.2);
+  --card-shadow: 0 5px 14px rgb(var(--accent-rgb) / 0.08);
 
   /* Transitions */
   --transition-fast: 150ms ease;
   --transition-base: 200ms ease;
-
-  /* Layout */
-  --card-min-width: 180px;
-  --modal-width: 480px;
-  --modal-width-lg: 800px;
-  --poster-width: 260px;
 }
 
-/* ========================================
-   Base Layout
-   ======================================== */
-section:has(#movie-list) {
-  max-width: 100%;
-}
+/* * Base Layout */
 
 #movie-list {
   padding: var(--space-2xl);
-  margin: 0;
 }
 
-/* ========================================
-   Filters
-   ======================================== */
+/* * Filters */
+
 .filters-container {
   position: relative;
   padding: var(--space-lg);
   margin-bottom: var(--space-xl);
-  background:
-    linear-gradient(
-      90deg,
-      transparent,
-      rgb(var(--accent-rgb) / 0.055) 18%,
-      rgb(var(--accent-rgb) / 0.025) 52%,
-      rgb(var(--coral-rgb) / 0.035) 82%,
-      transparent
-    );
-  border: 0;
-  border-radius: 0;
-  box-shadow: 0 8px 30px rgb(var(--accent-rgb) / 0.04);
 }
 
 .filters-container::before,
-.filters-container::after {
+.filters-container::after,
+.timeline-items::before {
   content: "";
   position: absolute;
   right: -8rem;
@@ -2802,26 +2766,17 @@ section:has(#movie-list) {
   pointer-events: none;
 }
 
+.filters-container::before,
+.filters-container::after {
+  background: linear-gradient(90deg, transparent, var(--rule) 25% 75%, transparent);
+}
+
 .filters-container::before {
   top: 0;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgb(var(--accent-rgb) / 0.65) 22%,
-    rgb(var(--accent-rgb) / 0.22) 72%,
-    transparent
-  );
 }
 
 .filters-container::after {
   bottom: 0;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgb(var(--coral-rgb) / 0.18) 28%,
-    rgb(var(--coral-rgb) / 0.55) 78%,
-    transparent
-  );
 }
 
 .filter-header {
@@ -2834,27 +2789,23 @@ section:has(#movie-list) {
 .filter-header > .search {
   flex: 1 1 16rem;
   min-width: 0;
-  box-sizing: border-box;
-  margin-bottom: 0;
+  width: 100%;
 }
 
 .filter-buttons {
   display: flex;
   flex: 1 1 auto;
-  flex-wrap: nowrap;
   justify-content: space-between;
   gap: var(--space-xs);
   min-width: 0;
 }
 
 .filter-button {
-  position: relative;
   padding: 7px 9px;
   color: var(--text);
-  background: rgb(var(--accent-rgb) / 0.055);
+  background: var(--highlight);
   border: 1px solid rgb(var(--accent-rgb) / 0.32);
   border-radius: var(--radius-md);
-  box-shadow: inset 0 0 10px rgb(var(--accent-rgb) / 0.035);
   font: var(--font-medium) var(--text-sm) var(--mono);
   letter-spacing: 0.02em;
   cursor: pointer;
@@ -2862,7 +2813,6 @@ section:has(#movie-list) {
     color var(--transition-base),
     background var(--transition-base),
     border-color var(--transition-base),
-    box-shadow var(--transition-base),
     transform var(--transition-fast);
 }
 
@@ -2870,9 +2820,6 @@ section:has(#movie-list) {
   color: var(--bright);
   background: rgb(var(--accent-rgb) / 0.13);
   border-color: var(--accent);
-  box-shadow:
-    inset 0 0 12px rgb(var(--accent-rgb) / 0.08),
-    0 0 10px rgb(var(--accent-rgb) / 0.16);
   transform: translateY(-1px);
 }
 
@@ -2894,19 +2841,19 @@ section:has(#movie-list) {
 
 .sort-container select {
   padding: var(--space-sm) var(--space-md);
-  color: var(--color-text-secondary);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border-input);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--muted);
   border-radius: var(--radius-sm);
   color-scheme: dark;
-  font: var(--font-normal) var(--text-sm) var(--mono);
+  font: var(--text-sm) var(--mono);
   cursor: pointer;
   transition: border-color var(--transition-base);
 }
 
 .sort-container select:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--accent);
 }
 
 /* Active Filters */
@@ -2916,7 +2863,7 @@ section:has(#movie-list) {
   gap: var(--space-sm);
   margin-top: var(--space-lg);
   padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--rule);
 }
 
 .filter-tag {
@@ -2925,12 +2872,9 @@ section:has(#movie-list) {
   gap: var(--space-xs);
   padding: 6px 10px;
   color: var(--bright);
-  background: rgb(var(--accent-rgb) / 0.14);
+  background: rgb(var(--accent-rgb) / 0.10);
   border: 1px solid rgb(var(--accent-rgb) / 0.48);
   border-radius: var(--radius-md);
-  box-shadow:
-    inset 0 0 10px rgb(var(--accent-rgb) / 0.07),
-    0 0 8px rgb(var(--accent-rgb) / 0.1);
   font: var(--font-medium) var(--text-xs) var(--mono);
 }
 
@@ -2946,9 +2890,8 @@ section:has(#movie-list) {
   opacity: 1;
 }
 
-/* ========================================
-   Recently Watched Timeline
-   ======================================== */
+/* * Recently Watched Timeline */
+
 .watch-timeline {
   margin: 0 0 var(--space-2xl);
   padding: 0 var(--space-xs);
@@ -2988,12 +2931,11 @@ section:has(#movie-list) {
   border: 0;
   font: var(--text-xs) var(--mono);
   cursor: pointer;
-  transition: color var(--transition-fast), text-shadow var(--transition-fast);
+  transition: color var(--transition-fast);
 }
 
 .timeline-toggle:hover {
   color: var(--link-hover);
-  text-shadow: 0 0 8px rgb(var(--accent-rgb) / 0.25);
 }
 
 .timeline-toggle:focus-visible {
@@ -3002,12 +2944,7 @@ section:has(#movie-list) {
 }
 
 .timeline-items::before {
-  content: "";
-  position: absolute;
   top: 5px;
-  right: -8rem;
-  left: -8rem;
-  height: 1px;
   background: linear-gradient(90deg, var(--accent), var(--rule) 75%, transparent);
   opacity: 0.55;
 }
@@ -3044,13 +2981,11 @@ section:has(#movie-list) {
   background: var(--bg);
   border: 2px solid var(--accent);
   border-radius: 50%;
-  box-shadow: 0 0 7px rgb(var(--accent-rgb) / 0.32);
-  transition: background var(--transition-fast), box-shadow var(--transition-fast);
+  transition: background var(--transition-fast);
 }
 
 .timeline-item:hover .timeline-dot {
   background: var(--accent);
-  box-shadow: 0 0 10px rgb(var(--accent-rgb) / 0.55);
 }
 
 .timeline-date {
@@ -3064,7 +2999,7 @@ section:has(#movie-list) {
   color: var(--text);
   font-size: var(--text-sm);
   font-weight: var(--font-medium);
-  line-height: var(--leading-tight);
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: color var(--transition-fast);
@@ -3088,46 +3023,24 @@ section:has(#movie-list) {
   font-size: 0.7rem;
 }
 
-/* ========================================
-   Movie Count
-   ======================================== */
-.movie-count {
-  margin-bottom: var(--space-lg);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: var(--font-medium);
-  text-align: center;
-}
+/* * Movies Grid */
 
-/* ========================================
-   Movies Grid
-   ======================================== */
 .movies-grid {
+  --card-min-width: 180px;
   position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--card-min-width), 1fr));
-  column-gap: var(--space-2xl);
-  --row-gap: var(--space-xl);
-  margin-bottom: calc(-1 * var(--row-gap));
+  gap: var(--space-xl) var(--space-2xl);
 }
 
-/* Keep row spacing on the items so the accordion can start at zero height. */
-.movies-grid > * {
-  margin-bottom: var(--row-gap);
-}
+/* * Movie Card */
 
-/* ========================================
-   Movie Card
-   ======================================== */
 .movie-card {
   position: relative;
   aspect-ratio: 2 / 3;
-  background: var(--color-bg-muted);
+  background: var(--rule);
   border: 1px solid rgb(var(--accent-rgb) / 0.13);
   border-radius: var(--radius-md);
-  box-shadow:
-    var(--shadow-md),
-    inset 0 1px rgb(var(--accent-rgb) / 0.08);
   overflow: hidden;
   cursor: pointer;
   opacity: 0;
@@ -3141,10 +3054,7 @@ section:has(#movie-list) {
 .movie-card:hover {
   border-color: rgb(var(--accent-rgb) / 0.48);
   transform: translateY(-4px);
-  box-shadow:
-    var(--shadow-xl),
-    0 0 18px rgb(var(--accent-rgb) / 0.13),
-    0 8px 24px rgb(var(--coral-rgb) / 0.055);
+  box-shadow: var(--card-shadow);
 }
 
 @keyframes movie-card-enter {
@@ -3156,6 +3066,13 @@ section:has(#movie-list) {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .movie-card {
+    opacity: 1;
+    animation: none;
   }
 }
 
@@ -3192,7 +3109,7 @@ section:has(#movie-list) {
 .placeholder-title {
   color: var(--bright);
   font: var(--font-semibold) var(--text-base) var(--mono);
-  line-height: var(--leading-tight);
+  line-height: 1.3;
 }
 
 .placeholder-year {
@@ -3204,72 +3121,52 @@ section:has(#movie-list) {
 .movie-review-badge,
 .movie-rating-badge {
   position: absolute;
-  right: var(--space-sm);
   bottom: var(--space-sm);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
   color: var(--bright);
   background: color-mix(in srgb, var(--bg) 76%, transparent);
   border: 1px solid rgb(var(--accent-rgb) / 0.3);
   border-radius: var(--radius-md);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--bg) 55%, transparent);
-  font-family: var(--mono);
-  font-size: var(--text-xs);
-  font-weight: var(--font-medium);
-  line-height: 1;
   backdrop-filter: blur(5px);
+}
+
+.movie-review-badge {
+  left: var(--space-sm);
+  padding: 5px 7px;
+  font: var(--font-medium) 1.2rem/1 Georgia, serif;
+  opacity: 0.75;
+}
+
+.movie-rating-badge {
+  right: var(--space-sm);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  font: var(--font-medium) var(--text-xs)/1 var(--mono);
 }
 
 .movie-rating-badge .rating-glyph {
   color: var(--coral);
   font-size: 0.9rem;
-  line-height: 1;
-  opacity: 1;
 }
 
 .movie-rating-value {
   opacity: 0.92;
 }
 
-.movie-review-badge {
-  left: var(--space-sm);
-  right: auto;
-  padding: 5px 7px;
-  color: var(--bright);
-  font-family: Georgia, serif;
-  font-size: 1.2rem;
-  opacity: 0.75;
-  transition:
-    opacity var(--transition-base),
-    border-color var(--transition-base);
-}
-
-/* ========================================
-   Inline Movie Details
-   ======================================== */
-
-.movie-details {
-  grid-column: 1 / -1;
-}
+/* * Inline Movie Details */
 
 .movie-card.is-open {
   scroll-margin-top: var(--space-2xl);
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--color-primary-muted), var(--shadow-xl);
+  box-shadow: 0 0 0 2px var(--outline), var(--card-shadow);
 }
 
 .movie-details {
   position: relative;
-  display: grid;
-  grid-template-rows: 1fr;
+  grid-column: 1 / -1;
   min-width: 0;
-}
-
-.detail-reveal {
-  min-height: 0;
-  overflow: hidden;
 }
 
 .detail-panel {
@@ -3277,13 +3174,13 @@ section:has(#movie-list) {
   color: var(--text);
   background:
     radial-gradient(ellipse 280px 140px at var(--poster-center) 0,
-      var(--color-primary-light), transparent),
-    var(--color-bg-subtle);
-  border: 1px solid var(--color-primary-muted);
+      rgb(var(--accent-rgb) / 0.12), transparent),
+    var(--highlight);
+  border: 1px solid var(--outline);
   border-top-color: var(--accent);
   border-radius: var(--radius-lg);
   font-size: var(--text-base);
-  line-height: var(--leading-relaxed);
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
@@ -3301,14 +3198,14 @@ section:has(#movie-list) {
 .movie-details h2 {
   margin: 0;
   color: var(--bright);
-  font: var(--font-semibold) var(--text-2xl)/var(--leading-tight) var(--mono);
+  font: var(--font-semibold) var(--text-2xl)/1.3 var(--mono);
 }
 
 .detail-meta,
 .detail-row {
   margin-top: var(--space-xs);
   color: var(--subtle);
-  font: var(--text-xs)/var(--leading-normal) var(--mono);
+  font: var(--text-xs)/var(--line-height) var(--mono);
 }
 
 .detail-panel > div:empty {
@@ -3329,28 +3226,39 @@ section:has(#movie-list) {
 }
 
 .movie-details a {
-  padding: 0;
   border-radius: var(--radius-sm);
 }
 
-.movie-details .normal-prop {
+.normal-prop {
   color: inherit;
-  border: 0;
 }
 
-.movie-details .normal-prop:hover,
-.movie-details .normal-prop:focus-visible {
+.normal-prop:hover,
+.normal-prop:focus-visible {
   color: var(--accent);
   text-decoration: underline;
+}
+
+.selected-prop {
+  color: var(--bright);
+  background: rgb(var(--accent-rgb) / 0.10);
+  border: 1px solid rgb(var(--accent-rgb) / 0.48);
+}
+
+.selected-prop:hover {
+  color: var(--link-hover);
+  background: rgb(var(--accent-rgb) / 0.22);
+  border-color: var(--accent);
+  text-decoration: none;
 }
 
 .movie-details article hr {
   margin: var(--space-2xl) 0;
   background: linear-gradient(90deg,
     transparent,
-    var(--color-primary-muted) calc(50% - 1.2em),
+    var(--outline) calc(50% - 1.2em),
     transparent calc(50% - 1.2em) calc(50% + 1.2em),
-    var(--color-primary-muted) calc(50% + 1.2em),
+    var(--outline) calc(50% + 1.2em),
     transparent);
 }
 
@@ -3378,9 +3286,8 @@ section:has(#movie-list) {
   margin-top: var(--space-md);
 }
 
-/* ========================================
-   Modal Base
-   ======================================== */
+/* * Modal Base */
+
 .modal {
   position: fixed;
   inset: 0;
@@ -3395,7 +3302,7 @@ section:has(#movie-list) {
 .modal-content {
   position: relative;
   width: 90%;
-  max-width: var(--modal-width);
+  max-width: 480px;
   max-height: 60vh;
   padding: var(--space-2xl);
   background:
@@ -3406,10 +3313,7 @@ section:has(#movie-list) {
   border-top-color: rgb(var(--accent-rgb) / 0.58);
   border-bottom-color: rgb(var(--coral-rgb) / 0.42);
   border-radius: var(--radius-lg);
-  box-shadow:
-    0 24px 70px color-mix(in srgb, var(--bg) 76%, transparent),
-    0 0 30px rgb(var(--accent-rgb) / 0.13),
-    inset 0 1px rgb(var(--accent-rgb) / 0.08);
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--bg) 76%, transparent);
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -3425,8 +3329,8 @@ section:has(#movie-list) {
   width: 44px;
   height: 44px;
   color: var(--subtle);
-  background: rgb(var(--accent-rgb) / 0.055);
-  border: 1px solid rgb(var(--accent-rgb) / 0.18);
+  background: var(--highlight);
+  border: 1px solid var(--outline);
   border-radius: 50%;
   font-size: 2.25rem;
   line-height: 1;
@@ -3438,7 +3342,6 @@ section:has(#movie-list) {
   color: var(--link-hover);
   background: rgb(var(--accent-rgb) / 0.13);
   border-color: rgb(var(--accent-rgb) / 0.48);
-  box-shadow: 0 0 12px rgb(var(--accent-rgb) / 0.18);
   transform: scale(1.08);
 }
 
@@ -3447,18 +3350,16 @@ section:has(#movie-list) {
   color: var(--bright);
   font: var(--font-semibold) var(--text-lg) var(--mono);
   letter-spacing: -0.02em;
-  text-shadow: 0 0 12px rgb(var(--accent-rgb) / 0.12);
   text-transform: capitalize;
 }
 
-.search {
-  width: 100%;
-  margin-bottom: var(--space-md);
+.search,
+.modal-search {
   padding: 10px var(--space-md);
-  color: var(--color-text);
-  caret-color: var(--color-primary);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border-input);
+  color: var(--bright);
+  caret-color: var(--accent);
+  background: var(--highlight);
+  border: 1px solid var(--muted);
   border-radius: var(--radius-sm);
   font-size: var(--text-base);
   transition: border-color var(--transition-base), background var(--transition-base);
@@ -3467,24 +3368,16 @@ section:has(#movie-list) {
 .modal-search {
   width: 95%;
   margin-bottom: var(--space-md);
-  padding: 10px var(--space-md);
-  color: var(--color-text);
-  caret-color: var(--color-primary);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border-input);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-base);
-  transition: border-color var(--transition-base), background var(--transition-base);
 }
 
 .modal-search::placeholder {
-  color: var(--color-text-faint);
+  color: var(--muted);
 }
 
 .modal-search:focus {
   outline: none;
-  border-color: var(--color-primary);
-  background: var(--color-bg);
+  border-color: var(--accent);
+  background: var(--bg);
 }
 
 .modal-items {
@@ -3503,60 +3396,28 @@ section:has(#movie-list) {
 }
 
 .modal-item:hover {
-  background: var(--color-bg-muted);
+  background: var(--rule);
 }
 
 .modal-item.selected {
   color: var(--bright);
-  background: rgb(var(--accent-rgb) / 0.14);
+  background: rgb(var(--accent-rgb) / 0.10);
   border-color: rgb(var(--accent-rgb) / 0.48);
-  box-shadow: inset 0 0 12px rgb(var(--accent-rgb) / 0.07);
 }
 
-/* ========================================
-   Props & Tags
-   ======================================== */
+/* * Scrollbar */
 
-.normal-prop {
-  padding: var(--space-xs) 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--color-text-secondary);
-}
-
-.normal-prop:hover {
-  color: var(--color-primary);
-}
-
-.selected-prop {
-  color: var(--bright);
-  background: rgb(var(--accent-rgb) / 0.14);
-  border: 1px solid rgb(var(--accent-rgb) / 0.48);
-  box-shadow: inset 0 0 10px rgb(var(--accent-rgb) / 0.07);
-}
-
-.selected-prop:hover {
-  color: var(--link-hover);
-  background: rgb(var(--accent-rgb) / 0.22);
-  border-color: var(--accent);
-  box-shadow: 0 0 8px rgb(var(--accent-rgb) / 0.14);
-  text-decoration: none;
-}
-
-/* ========================================
-   Scrollbar
-   ======================================== */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-::-webkit-scrollbar-track {
-  background: var(--color-bg-muted);
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-thumb {
+  background: var(--rule);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--rule);
   border-radius: var(--radius-sm);
 }
 
@@ -3564,23 +3425,11 @@ section:has(#movie-list) {
   background: var(--muted);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .movie-card {
-    opacity: 1;
-    animation: none;
-  }
-}
+/* * Responsive - Tablet */
 
-/* ========================================
-   Responsive - Tablet
-   ======================================== */
 @media (max-width: «constant("TABLET_WIDTH")») {
-  :root {
-    --card-min-width: 140px;
-    --poster-width: 100%;
-  }
-
-  #movie-list {
+  #movie-list,
+  .detail-panel {
     padding: var(--space-lg);
   }
 
@@ -3590,22 +3439,12 @@ section:has(#movie-list) {
   }
 
   .filter-header > .search {
-    flex: 0 0 auto;
-    width: 100%;
+    flex: none;
   }
 
   .filter-buttons {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-xs);
-  }
-
-  .filter-button {
-    width: 100%;
-  }
-
-  .sort-container {
-    width: 100%;
   }
 
   .sort-container select {
@@ -3614,12 +3453,8 @@ section:has(#movie-list) {
   }
 
   .movies-grid {
-    --row-gap: var(--space-md);
-    column-gap: var(--space-md);
-  }
-
-  .detail-panel {
-    padding: var(--space-lg);
+    --card-min-width: 140px;
+    gap: var(--space-md);
   }
 
   .movie-details h2 {
@@ -3627,11 +3462,11 @@ section:has(#movie-list) {
   }
 }
 
-/* ========================================
-   Responsive - Mobile
-   ======================================== */
+/* * Responsive - Mobile */
+
 @media (max-width: 480px) {
-  #movie-list {
+  #movie-list,
+  .filters-container {
     padding: var(--space-md);
   }
 
@@ -3647,24 +3482,9 @@ section:has(#movie-list) {
     gap: var(--space-sm);
   }
 
-  .filters-container {
-    padding: var(--space-md);
-  }
-
-  .filter-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .filter-buttons {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .filter-buttons,
-  .sort-container {
-    justify-content: flex-start;
-  }
-
 
   .modal-content {
     width: 95%;
@@ -3672,19 +3492,7 @@ section:has(#movie-list) {
     border-radius: var(--radius-md);
   }
 }
-`;
-
-void document.head.appendChild(style);
-
-// * Main
-
-void init();
 #+end_src
-
-#+begin_export html
-  <div id="movie-list">Loading...</div>
-  <script src="/assets/watchlist.js" defer></script>
-#+end_export
 
 * Dotfiles :page:dotfiles:
 :PROPERTIES:

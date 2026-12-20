@@ -1914,7 +1914,7 @@ This function must be called inside the root if the blog project."
                   (when (s-matches? "\\(series\\|movie\\)" (or (alist-get "TAGS" props nil nil #'equal) ""))
                     ;; Extract and copy the image
                     (setq body (substring-no-properties (org-agenda-get-some-entry-text (point-marker) most-positive-fixnum)))
-                    (setq image (when-let (match (s-match "\\[\\[file:\\(.*?\\)\\.\\(png\\|jpg\\|jpeg\\)]]" body))
+                    (setq image (when-let* ((match (s-match "\\[\\[file:\\(.*?\\)\\.\\(png\\|jpg\\|jpeg\\)]]" body)))
                                   (concat (nth 1 match) "." (nth 2 match))))
                     (when image
                       (let ((path (f-join posters-dir (f-filename image))))
@@ -1932,7 +1932,7 @@ This function must be called inside the root if the blog project."
                     (map-put! props "countries" (s-split ", " (or (map-elt props "country") "") t))
                     (map-put! props "genres" (s-split ", " (or (map-elt props "genre") "") t))
                     (map-put! props "tags" (s-split ":" (or (map-elt props "tags") "") t))
-                    (let ((review (isamert/watchlist-extract-review)))
+                    (let ((review (isamert/watchlist-extract-review (map-elt props "item"))))
                       (map-put! props "review" (plist-get review :body))
                       (map-put! props "review_date" (or (plist-get review :date) (map-elt props "closed")))
                       (map-put! props "review_lang" (or (plist-get review :lang) "en")))
@@ -1959,8 +1959,12 @@ This function must be called inside the root if the blog project."
              (alert "Updated!" :title "watchlist.json")
            (alert "Failed to push!" :title "watchlist.json")))))))
 
-(defun isamert/watchlist-extract-review ()
-  "Return the contents of the review block under current heading."
+(defun isamert/watchlist-extract-review (movie-title)
+  "Return the contents of the review block under current heading.
+
+A review block is something like the following:
+  ,#+begin_review :lang en|tr :date \"[2026-12-20 Sun]\"
+  ,#+end_review"
   (save-excursion
     (save-restriction
       (org-narrow-to-subtree)
@@ -1978,8 +1982,21 @@ This function must be called inside the root if the blog project."
                     ;; TODO: The links are not properly rendered, for movie references I need something like ?id=...
                     :body (when body
                             (let ((org-export-use-babel nil))
-                              (org-export-string-as body 'html t)))))))
+                              (concat (org-export-string-as body 'html t)
+                                      (isamert/watchlist-review-reply-mail-text movie-title))))))))
         nil t))))
+
+(defun isamert/watchlist-review-reply-mail-text (movie-title)
+  (let ((mail "movies@isamert.net")
+        (and-tell-me '("how my media literacy is a threat to society"
+                       "why my parents should've limited my screen time"
+                       "how I've single-handedly set film criticism back a century"
+                       "why the invention of cinema was a mistake in hindsight"
+                       "what you saw in this movie that my miserable existence prevents me from seeing"
+                       "how refreshing it is to finally meet someone who understands cinema")))
+    (format "<hr><div class=\"org-center\">Discuss this movie with me and tell me %s: <a href=\"mailto:%s?subject=%s\">%s</a></div>"
+            (nth (random (length and-tell-me)) and-tell-me)
+            mail (url-hexify-string (concat "Re: " movie-title)) mail)))
 #+end_src
 
 #+begin_comment

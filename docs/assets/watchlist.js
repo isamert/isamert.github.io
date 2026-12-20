@@ -442,6 +442,11 @@ function drawMovies(movies) {
 
   const items = movies.map((movie, index) => container([
     drawMoviePoster(movie),
+    movie.review
+      ? div("❝…", {
+        clazz: "movie-review-badge",
+        title: "With review",
+      }) : null,
     movie.rating
       ? container([
         div(getRatingGlyph(movie.rating), "rating-glyph"),
@@ -1190,6 +1195,7 @@ section:has(#movie-list) {
   font: var(--text-xs) var(--mono);
 }
 
+.movie-review-badge,
 .movie-rating-badge {
   position: absolute;
   right: var(--space-sm);
@@ -1215,11 +1221,23 @@ section:has(#movie-list) {
   font-size: 0.9rem;
   line-height: 1;
   opacity: 1;
-  transform: translateY(-1px);
 }
 
 .movie-rating-value {
   opacity: 0.92;
+}
+
+.movie-review-badge {
+  left: var(--space-sm);
+  right: auto;
+  padding: 5px 7px;
+  color: var(--bright);
+  font-family: Georgia, serif;
+  font-size: 1.2rem;
+  opacity: 0.75;
+  transition:
+    opacity var(--transition-base),
+    border-color var(--transition-base);
 }
 
 /* ========================================

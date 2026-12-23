@@ -3,6 +3,7 @@
 let MOVIES = [];
 let FILTER = {};
 let SORT = null;
+let ASCENDING = false;
 let SEARCH = "";
 let CURRENT = null;
 
@@ -18,12 +19,13 @@ const SEARCH_FIELDS = [
   "tags",
 ];
 const SORTERS = {
-  "isamert's rating": "rating",
-  IMDb: "imdb_rating",
-  Metascore: "metascore",
-  "Added on": "created_at",
-  Runtime: "runtime",
-  Year: "year",
+  watched: { label: "Watched on", getValue: getWatchedOn },
+  rating: { label: "isamert's rating" },
+  imdb_rating: { label: "IMDb" },
+  metascore: { label: "Metascore" },
+  created_at: { label: "Added on" },
+  runtime: { label: "Runtime" },
+  year: { label: "Year" },
 };
 
 const FILTER_TYPES = [
@@ -47,7 +49,8 @@ async function loadGlobals() {
   SEARCH = params.get("q") ?? "";
   FILTER = Object.fromEntries(FILTER_TYPES.map(x => [x[1], params.getAll(x[1])]))
   MOVIES = await fetch("assets/watchlist.json").then((response) => response.json());
-  SORT = params.get("sort") ?? "rating";
+  SORT = params.get("sort") ?? Object.keys(SORTERS)[0];
+  ASCENDING = params.get("order") === "asc";
 }
 
 // * JS Utils
@@ -68,6 +71,10 @@ function isEmpty(x) {
 
 function getMovieId(movie) {
   return movie.id ?? movie.imdb_id ?? "";
+}
+
+function getWatchedOn(movie) {
+  return movie.closed || movie.watched;
 }
 
 // * UI utils
@@ -247,18 +254,27 @@ function drawFilters(filters, sortBy) {
     "filter-buttons",
   );
 
-  const sortCombo = select(Object.keys(SORTERS), {
-    "onchange": (e) => {
-      draw(FILTER, updateSort(SORTERS[e.target.value]), MOVIES);
+  const sortOptions = Object.entries(SORTERS).map(([value, { label }]) =>
+    option(label, { value })
+  );
+  const sortCombo = select(sortOptions, {
+    onchange: (e) => {
+      draw(FILTER, updateSort(e.target.value), MOVIES);
     },
   });
-  sortCombo.selectedIndex = Object.values(SORTERS).findIndex((x) =>
-    x === sortBy
-  );
+  sortCombo.value = sortBy;
+
+  const sortDirection = button(ASCENDING ? "↑" : "↓", () => {
+    ASCENDING = !ASCENDING;
+    updateURLParam("order", ASCENDING ? "asc" : null);
+    draw(FILTER, SORT, MOVIES);
+  });
+  sortDirection.title = ASCENDING ? "Sort descending" : "Sort ascending";
+  sortDirection.setAttribute("aria-label", sortDirection.title);
 
   const sortContainer = container([
-    div("⇅", "sort-glyph"),
     sortCombo,
+    sortDirection,
   ], "sort-container");
 
   const searchBox = input("text", {
@@ -363,7 +379,7 @@ function drawTimeline(
   pageSize = getTimelinePageSize(),
 ) {
   const watched = movies
-    .map((movie) => ({ movie, date: parseOrgDate(movie.closed || movie.watched) }))
+    .map((movie) => ({ movie, date: parseOrgDate(getWatchedOn(movie)) }))
     .filter(({ date }) => date != null)
     .toSorted((a, b) => b.date - a.date);
 
@@ -529,7 +545,7 @@ function showMovieDetails(movie, card) {
     movie.metascore && `Metascore ${movie.metascore}/100`,
   ];
   const added = prettyDate(movie.created_at);
-  const watched = prettyDate(movie.closed || movie.watched);
+  const watched = prettyDate(getWatchedOn(movie));
   const dates = [added && `Added ${added}`, watched && `Watched ${watched}`];
 
   const panel = container([
@@ -599,26 +615,29 @@ function draw(filters, sortBy, movies, { scrollToCurrent = false } = {}) {
       values.every((value) => (movie[key] ?? []).includes(value))
     )
   );
+  const sortValue = SORTERS[sortBy]?.getValue ?? ((movie) => movie[sortBy]);
   const filteredAndSortedMovies = filteredMovies
     .toSorted((a, b) => {
-      if (sortBy) {
-        if (a[sortBy] && b[sortBy]) {
-          const x = a[sortBy];
-          const y = b[sortBy];
-          if (isFinite(x) && isFinite(y)) {
-            return y - x;
-          } else if (x < y) {
-            return 1;
-          } else if (x > y) {
-            return -1;
-          }
-          return 0;
-        } else if (b[sortBy]) {
-          return 1;
-        } else {
-          return -1;
-        }
-      }
+      const x = sortValue(a);
+      const y = sortValue(b);
+      if (isEmpty(x)) {
+        return isEmpty(y) ? 0 : 1
+      };
+      if (isEmpty(y)) {
+        return -1
+      };
+
+      const direction = ASCENDING ? 1 : -1;
+      if (isFinite(x) && isFinite(y)) {
+        return direction * (x - y)
+      };
+      if (x < y) {
+        return -direction
+      };
+      if (x > y) {
+        return direction
+      };
+      return 0;
     });
 
   root.appendChild(drawFilters(filters, sortBy));

@@ -1891,6 +1891,8 @@ This is the code that runs on my computer periodically and exports my watchlist 
 (require 'ht)
 (require 'org-element)
 (require 'ob-core)
+(require 'ox-html)
+(require 'url-util)
 
 (defun im-update-remote-watchlist ()
   "Update my watchlist on my website."
@@ -1991,8 +1993,26 @@ A review block is something like the following:
                     :date (cdr (assq :date props))
                     ;; TODO: The links are not properly rendered, for movie references I need something like ?id=...
                     :body (when body
-                            (let ((org-export-use-babel nil))
-                              (concat (org-export-string-as body 'html t)
+                            (let ((org-export-use-babel nil)
+                                  ;; Here by creating a custom export
+                                  ;; backend I transform links to
+                                  ;; produce ?id=... so that my normal
+                                  ;; org links work in the exported
+                                  ;; html.
+                                  (backend (org-export-create-backend
+                                            :parent 'html
+                                            :transcoders
+                                            `((link . ,(lambda (link desc info)
+                                                         (if (equal (org-element-property :type link) "id")
+                                                             (let ((id (org-element-property :path link)))
+                                                               (format "<a href=\"?id=%s\">%s</a>"
+                                                                       (url-hexify-string id)
+                                                                       (if (and desc (not (string-empty-p desc)))
+                                                                           desc
+                                                                         (org-html-encode-plain-text
+                                                                          (org-element-property :raw-link link)))))
+                                                           (org-html-link link desc info))))))))
+                              (concat (org-export-string-as body backend t)
                                       (isamert/watchlist-review-reply-mail-text movie-title))))))))
         nil t))))
 

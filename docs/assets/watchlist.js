@@ -369,74 +369,6 @@ function parseOrgDate(value) {
   return new Date(Number(year), Number(month) - 1, Number(day));
 }
 
-function getTimelinePageSize() {
-  return window.matchMedia("(max-width: 480px)").matches ? 3 : 6;
-}
-
-function drawTimeline(
-  movies,
-  visibleCount = getTimelinePageSize(),
-  pageSize = getTimelinePageSize(),
-) {
-  const watched = movies
-    .map((movie) => ({ movie, date: parseOrgDate(getWatchedOn(movie)) }))
-    .filter(({ date }) => date != null)
-    .toSorted((a, b) => b.date - a.date);
-
-  if (watched.length === 0) return null;
-
-  const count = Math.min(visibleCount, watched.length);
-  const visible = watched.slice(0, count);
-  const timeline = container([], "watch-timeline");
-  const controls = container([
-    count > pageSize
-      ? el("button", "Show less ↑", {
-        clazz: "timeline-toggle",
-        onclick: () => timeline.replaceWith(drawTimeline(movies, pageSize, pageSize)),
-      })
-      : null,
-    count < watched.length
-      ? el("button", `Show more (${watched.length - count}) ↓`, {
-        clazz: "timeline-toggle",
-        onclick: () => timeline.replaceWith(
-          drawTimeline(movies, count + pageSize, pageSize),
-        ),
-      })
-      : null,
-  ], "timeline-controls");
-
-  timeline.append(
-    container([
-      div("recently watched", "timeline-title"),
-      watched.length > pageSize ? controls : null,
-    ], "timeline-header"),
-    container(
-      visible.map(({ movie, date }) =>
-        container([
-          div("", "timeline-dot"),
-          div(date.toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          }), "timeline-date"),
-          div(movie.item, "timeline-movie"),
-          movie.rating
-            ? container([
-              div(getRatingGlyph(movie.rating), "rating-glyph"),
-              div(movie.rating),
-            ], "timeline-rating")
-            : null,
-        ], {
-          clazz: "timeline-item",
-          onclick: () => openMovie(movie, { scroll: true }),
-        })
-      ),
-      `timeline-items${count > pageSize ? " expanded" : ""}`,
-    ),
-  );
-
-  return timeline;
-}
-
 function drawMoviePoster(movie) {
   const fallback = () => container([
     div("No poster", "placeholder-label"),
@@ -641,8 +573,6 @@ function draw(filters, sortBy, movies, { scrollToCurrent = false } = {}) {
     });
 
   root.appendChild(drawFilters(filters, sortBy));
-  const timeline = drawTimeline(filteredMovies);
-  if (timeline) root.appendChild(timeline);
   root.appendChild(drawMovies(filteredAndSortedMovies));
 
   if (CURRENT) {

@@ -466,7 +466,7 @@ function drawMovies(movies) {
     movie.rating
       ? container([
         div(getRatingGlyph(movie.rating), "rating-glyph"),
-        div(movie.rating, "movie-rating-value"),
+        div(Math.round(movie.rating * 2) / 2, "movie-rating-value"),
       ], "movie-rating-badge")
       : div(""),
   ], {

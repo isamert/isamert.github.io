@@ -20,10 +20,10 @@ const SEARCH_FIELDS = [
 ];
 const SORTERS = {
   watched: { label: "Watched on", getValue: getWatchedOn },
+  created_at: { label: "Added on" },
   rating: { label: "isamert's rating" },
   imdb_rating: { label: "IMDb" },
   metascore: { label: "Metascore" },
-  created_at: { label: "Added on" },
   runtime: { label: "Runtime" },
   year: { label: "Year" },
 };
@@ -247,12 +247,45 @@ function drawFilters(filters, sortBy) {
     }
   });
 
+  const panel = div(null, { id: "filter-panel", hidden: true });
+  let expanded = null;
+
+  function closePanel() {
+    expanded?.setAttribute("aria-expanded", "false");
+    expanded = null;
+    panel.hidden = true;
+    panel.replaceChildren();
+  }
+
   const filterButtons = container(
-    FILTER_TYPES.map((filter) =>
-      button(filter[0], () => showFilterModal(filter[1]))
-    ),
+    FILTER_TYPES.map(([label, key]) => {
+      const trigger = button(label, () => {
+        const wasOpen = trigger === expanded;
+        closePanel();
+        if (wasOpen) {
+          return;
+        }
+
+        expanded = trigger;
+        trigger.setAttribute("aria-expanded", "true");
+        panel.hidden = false;
+        drawFilterOptions(panel, label, key);
+      });
+      trigger.id = `filter-${key}`;
+      trigger.setAttribute("aria-controls", panel.id);
+      trigger.setAttribute("aria-expanded", "false");
+      return trigger;
+    }),
     "filter-buttons",
   );
+
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && expanded) {
+      event.preventDefault();
+      expanded.focus();
+      closePanel();
+    }
+  });
 
   const sortOptions = Object.entries(SORTERS).map(([value, { label }]) =>
     option(label, { value })
@@ -294,71 +327,64 @@ function drawFilters(filters, sortBy) {
 
   root.append(
     container([filterButtons, sortContainer, searchBox], "filter-header"),
+    panel,
     activeFilters.children.length > 0 ? activeFilters : div(""),
   );
 
   return root;
 }
 
-function showFilterModal(filterType) {
-  const items = [
-    ...new Set(MOVIES.flatMap((movie) => {
-      const x = movie[filterType];
-      return Array.isArray(x) ? x : [x];
-    })),
-  ].filter((x) => x != null).sort();
+function drawFilterOptions(panel, label, key) {
+  const values = [...new Set(MOVIES.flatMap((movie) => movie[key] ?? []))]
+    .filter(Boolean).sort();
+  const options = container([], "filter-options");
 
-  const modal = container([], "modal");
-  const modalContent = container([], "modal-content");
+  function render(query = "") {
+    const term = query.trim().toLocaleLowerCase();
+    const matches = values.filter((value) => value.toLocaleLowerCase().includes(term));
 
-  const searchInput = input("text", {
-    placeholder: `Search ${filterType}...`,
-    clazz: "modal-search",
-    oninput: withDebounce((e) => {
-      const filtered = items.filter((x) =>
-        x?.toLowerCase().includes(e.target.value.toLowerCase())
-      );
-      itemsContainer.innerHTML = "";
-      itemsContainer.append(
-        ...filtered.map((x) => createModalItem(filterType, x)),
-      );
-    }, 200),
-  });
+    options.replaceChildren(...matches.map((value) => {
+      const item = el("button", value, {
+        onclick: () => {
+          draw(updateFilter({ [key]: value }), SORT, MOVIES);
+          document.getElementById(`filter-${key}`).focus({ preventScroll: true });
+        },
+      });
+      item.setAttribute("aria-pressed", FILTER[key]?.includes(value) ? "true" : "false");
+      return item;
+    }));
 
-  const itemsContainer = container(
-    items.map((x) => createModalItem(filterType, x)),
-    "modal-items",
-  );
+    if (!matches.length) {
+      options.append("No matches");
+    }
+    options.scrollTop = 0;
+  }
 
-  const closeBtn = div("×", {
-    clazz: "modal-close",
-    onclick: () => modal.remove(),
-  });
+  if (values.length > 10) {
+    const search = input("text", {
+      placeholder: `Find ${label.toLowerCase()}…`,
+      clazz: "search",
+      oninput: () => render(search.value),
+    });
 
-  modalContent.append(
-    closeBtn,
-    h2(filterType.charAt(0).toUpperCase() + filterType.slice(1)),
-    searchInput,
-    itemsContainer,
-  );
-
-  modal.appendChild(modalContent);
-  document.body.appendChild(modal);
-
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) modal.remove();
-  });
-}
-
-function createModalItem(filterType, value) {
-  const isSelected = FILTER[filterType]?.includes(value);
-  return div(value, {
-    clazz: isSelected ? "modal-item selected" : "modal-item",
-    onclick: () => {
-      draw(updateFilter({ [filterType]: value }), SORT, MOVIES);
-      document.querySelector(".modal")?.remove();
-    },
-  });
+    search.setAttribute("aria-label", `Filter by ${label.toLowerCase()}`);
+    search.addEventListener("keydown", (event) => {
+      if (event.isComposing) {
+        return;
+      }
+      if (event.key === "Enter") {
+        options.firstElementChild?.click();
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        options.firstElementChild?.focus();
+      }
+    });
+    panel.append(search);
+  }
+  render();
+  panel.append(options);
+  panel.querySelector("input, button")?.focus();
 }
 
 function parseOrgDate(value) {

@@ -2019,6 +2019,7 @@ Following code uses the exported watchlist JSON movies data and populates the pa
 let MOVIES = [];
 let FILTER = {};
 let SORT = null;
+let ASCENDING = false;
 let SEARCH = "";
 let CURRENT = null;
 
@@ -2034,12 +2035,13 @@ const SEARCH_FIELDS = [
   "tags",
 ];
 const SORTERS = {
-  "isamert's rating": "rating",
-  IMDb: "imdb_rating",
-  Metascore: "metascore",
-  "Added on": "created_at",
-  Runtime: "runtime",
-  Year: "year",
+  watched: { label: "Watched on", getValue: getWatchedOn },
+  created_at: { label: "Added on" },
+  rating: { label: "isamert's rating" },
+  imdb_rating: { label: "IMDb" },
+  metascore: { label: "Metascore" },
+  runtime: { label: "Runtime" },
+  year: { label: "Year" },
 };
 
 const FILTER_TYPES = [
@@ -2063,7 +2065,8 @@ async function loadGlobals() {
   SEARCH = params.get("q") ?? "";
   FILTER = Object.fromEntries(FILTER_TYPES.map(x => [x[1], params.getAll(x[1])]))
   MOVIES = await fetch("assets/watchlist.json").then((response) => response.json());
-  SORT = params.get("sort") ?? "rating";
+  SORT = params.get("sort") ?? Object.keys(SORTERS)[0];
+  ASCENDING = params.get("order") === "asc";
 }
 
 // * JS Utils
@@ -2084,6 +2087,10 @@ function isEmpty(x) {
 
 function getMovieId(movie) {
   return movie.id ?? movie.imdb_id ?? "";
+}
+
+function getWatchedOn(movie) {
+  return movie.closed || movie.watched;
 }
 
 // * UI utils
@@ -2256,25 +2263,67 @@ function drawFilters(filters, sortBy) {
     }
   });
 
+  const panel = div(null, { id: "filter-panel", hidden: true });
+  let expanded = null;
+
+  function closePanel() {
+    expanded?.setAttribute("aria-expanded", "false");
+    expanded = null;
+    panel.hidden = true;
+    panel.replaceChildren();
+  }
+
   const filterButtons = container(
-    FILTER_TYPES.map((filter) =>
-      button(filter[0], () => showFilterModal(filter[1]))
-    ),
+    FILTER_TYPES.map(([label, key]) => {
+      const trigger = button(label, () => {
+        const wasOpen = trigger === expanded;
+        closePanel();
+        if (wasOpen) {
+          return;
+        }
+
+        expanded = trigger;
+        trigger.setAttribute("aria-expanded", "true");
+        panel.hidden = false;
+        drawFilterOptions(panel, label, key);
+      });
+      trigger.id = `filter-${key}`;
+      trigger.setAttribute("aria-controls", panel.id);
+      trigger.setAttribute("aria-expanded", "false");
+      return trigger;
+    }),
     "filter-buttons",
   );
 
-  const sortCombo = select(Object.keys(SORTERS), {
-    "onchange": (e) => {
-      draw(FILTER, updateSort(SORTERS[e.target.value]), MOVIES);
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && expanded) {
+      event.preventDefault();
+      expanded.focus();
+      closePanel();
+    }
+  });
+
+  const sortOptions = Object.entries(SORTERS).map(([value, { label }]) =>
+    option(label, { value })
+  );
+  const sortCombo = select(sortOptions, {
+    onchange: (e) => {
+      draw(FILTER, updateSort(e.target.value), MOVIES);
     },
   });
-  sortCombo.selectedIndex = Object.values(SORTERS).findIndex((x) =>
-    x === sortBy
-  );
+  sortCombo.value = sortBy;
+
+  const sortDirection = button(ASCENDING ? "↑" : "↓", () => {
+    ASCENDING = !ASCENDING;
+    updateURLParam("order", ASCENDING ? "asc" : null);
+    draw(FILTER, SORT, MOVIES);
+  });
+  sortDirection.title = ASCENDING ? "Sort descending" : "Sort ascending";
+  sortDirection.setAttribute("aria-label", sortDirection.title);
 
   const sortContainer = container([
-    div("⇅", "sort-glyph"),
     sortCombo,
+    sortDirection,
   ], "sort-container");
 
   const searchBox = input("text", {
@@ -2294,71 +2343,64 @@ function drawFilters(filters, sortBy) {
 
   root.append(
     container([filterButtons, sortContainer, searchBox], "filter-header"),
+    panel,
     activeFilters.children.length > 0 ? activeFilters : div(""),
   );
 
   return root;
 }
 
-function showFilterModal(filterType) {
-  const items = [
-    ...new Set(MOVIES.flatMap((movie) => {
-      const x = movie[filterType];
-      return Array.isArray(x) ? x : [x];
-    })),
-  ].filter((x) => x != null).sort();
+function drawFilterOptions(panel, label, key) {
+  const values = [...new Set(MOVIES.flatMap((movie) => movie[key] ?? []))]
+    .filter(Boolean).sort();
+  const options = container([], "filter-options");
 
-  const modal = container([], "modal");
-  const modalContent = container([], "modal-content");
+  function render(query = "") {
+    const term = query.trim().toLocaleLowerCase();
+    const matches = values.filter((value) => value.toLocaleLowerCase().includes(term));
 
-  const searchInput = input("text", {
-    placeholder: `Search ${filterType}...`,
-    clazz: "modal-search",
-    oninput: withDebounce((e) => {
-      const filtered = items.filter((x) =>
-        x?.toLowerCase().includes(e.target.value.toLowerCase())
-      );
-      itemsContainer.innerHTML = "";
-      itemsContainer.append(
-        ...filtered.map((x) => createModalItem(filterType, x)),
-      );
-    }, 200),
-  });
+    options.replaceChildren(...matches.map((value) => {
+      const item = el("button", value, {
+        onclick: () => {
+          draw(updateFilter({ [key]: value }), SORT, MOVIES);
+          document.getElementById(`filter-${key}`).focus({ preventScroll: true });
+        },
+      });
+      item.setAttribute("aria-pressed", FILTER[key]?.includes(value) ? "true" : "false");
+      return item;
+    }));
 
-  const itemsContainer = container(
-    items.map((x) => createModalItem(filterType, x)),
-    "modal-items",
-  );
+    if (!matches.length) {
+      options.append("No matches");
+    }
+    options.scrollTop = 0;
+  }
 
-  const closeBtn = div("×", {
-    clazz: "modal-close",
-    onclick: () => modal.remove(),
-  });
+  if (values.length > 10) {
+    const search = input("text", {
+      placeholder: `Find ${label.toLowerCase()}…`,
+      clazz: "search",
+      oninput: () => render(search.value),
+    });
 
-  modalContent.append(
-    closeBtn,
-    h2(filterType.charAt(0).toUpperCase() + filterType.slice(1)),
-    searchInput,
-    itemsContainer,
-  );
-
-  modal.appendChild(modalContent);
-  document.body.appendChild(modal);
-
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) modal.remove();
-  });
-}
-
-function createModalItem(filterType, value) {
-  const isSelected = FILTER[filterType]?.includes(value);
-  return div(value, {
-    clazz: isSelected ? "modal-item selected" : "modal-item",
-    onclick: () => {
-      draw(updateFilter({ [filterType]: value }), SORT, MOVIES);
-      document.querySelector(".modal")?.remove();
-    },
-  });
+    search.setAttribute("aria-label", `Filter by ${label.toLowerCase()}`);
+    search.addEventListener("keydown", (event) => {
+      if (event.isComposing) {
+        return;
+      }
+      if (event.key === "Enter") {
+        options.firstElementChild?.click();
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        options.firstElementChild?.focus();
+      }
+    });
+    panel.append(search);
+  }
+  render();
+  panel.append(options);
+  panel.querySelector("input, button")?.focus();
 }
 
 function parseOrgDate(value) {
@@ -2367,74 +2409,6 @@ function parseOrgDate(value) {
 
   const [, year, month, day] = match;
   return new Date(Number(year), Number(month) - 1, Number(day));
-}
-
-function getTimelinePageSize() {
-  return window.matchMedia("(max-width: 480px)").matches ? 3 : 6;
-}
-
-function drawTimeline(
-  movies,
-  visibleCount = getTimelinePageSize(),
-  pageSize = getTimelinePageSize(),
-) {
-  const watched = movies
-    .map((movie) => ({ movie, date: parseOrgDate(movie.closed || movie.watched) }))
-    .filter(({ date }) => date != null)
-    .toSorted((a, b) => b.date - a.date);
-
-  if (watched.length === 0) return null;
-
-  const count = Math.min(visibleCount, watched.length);
-  const visible = watched.slice(0, count);
-  const timeline = container([], "watch-timeline");
-  const controls = container([
-    count > pageSize
-      ? el("button", "Show less ↑", {
-        clazz: "timeline-toggle",
-        onclick: () => timeline.replaceWith(drawTimeline(movies, pageSize, pageSize)),
-      })
-      : null,
-    count < watched.length
-      ? el("button", `Show more (${watched.length - count}) ↓`, {
-        clazz: "timeline-toggle",
-        onclick: () => timeline.replaceWith(
-          drawTimeline(movies, count + pageSize, pageSize),
-        ),
-      })
-      : null,
-  ], "timeline-controls");
-
-  timeline.append(
-    container([
-      div("recently watched", "timeline-title"),
-      watched.length > pageSize ? controls : null,
-    ], "timeline-header"),
-    container(
-      visible.map(({ movie, date }) =>
-        container([
-          div("", "timeline-dot"),
-          div(date.toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          }), "timeline-date"),
-          div(movie.item, "timeline-movie"),
-          movie.rating
-            ? container([
-              div(getRatingGlyph(movie.rating), "rating-glyph"),
-              div(movie.rating),
-            ], "timeline-rating")
-            : null,
-        ], {
-          clazz: "timeline-item",
-          onclick: () => openMovie(movie, { scroll: true }),
-        })
-      ),
-      `timeline-items${count > pageSize ? " expanded" : ""}`,
-    ),
-  );
-
-  return timeline;
 }
 
 function drawMoviePoster(movie) {
@@ -2466,7 +2440,7 @@ function drawMovies(movies) {
     movie.rating
       ? container([
         div(getRatingGlyph(movie.rating), "rating-glyph"),
-        div(movie.rating, "movie-rating-value"),
+        div(Math.round(movie.rating * 2) / 2, "movie-rating-value"),
       ], "movie-rating-badge")
       : div(""),
   ], {
@@ -2545,7 +2519,7 @@ function showMovieDetails(movie, card) {
     movie.metascore && `Metascore ${movie.metascore}/100`,
   ];
   const added = prettyDate(movie.created_at);
-  const watched = prettyDate(movie.closed || movie.watched);
+  const watched = prettyDate(getWatchedOn(movie));
   const dates = [added && `Added ${added}`, watched && `Watched ${watched}`];
 
   const panel = container([
@@ -2615,31 +2589,32 @@ function draw(filters, sortBy, movies, { scrollToCurrent = false } = {}) {
       values.every((value) => (movie[key] ?? []).includes(value))
     )
   );
+  const sortValue = SORTERS[sortBy]?.getValue ?? ((movie) => movie[sortBy]);
   const filteredAndSortedMovies = filteredMovies
     .toSorted((a, b) => {
-      if (sortBy) {
-        if (a[sortBy] && b[sortBy]) {
-          const x = a[sortBy];
-          const y = b[sortBy];
-          if (isFinite(x) && isFinite(y)) {
-            return y - x;
-          } else if (x < y) {
-            return 1;
-          } else if (x > y) {
-            return -1;
-          }
-          return 0;
-        } else if (b[sortBy]) {
-          return 1;
-        } else {
-          return -1;
-        }
-      }
+      const x = sortValue(a);
+      const y = sortValue(b);
+      if (isEmpty(x)) {
+        return isEmpty(y) ? 0 : 1
+      };
+      if (isEmpty(y)) {
+        return -1
+      };
+
+      const direction = ASCENDING ? 1 : -1;
+      if (isFinite(x) && isFinite(y)) {
+        return direction * (x - y)
+      };
+      if (x < y) {
+        return -direction
+      };
+      if (x > y) {
+        return direction
+      };
+      return 0;
     });
 
   root.appendChild(drawFilters(filters, sortBy));
-  const timeline = drawTimeline(filteredMovies);
-  if (timeline) root.appendChild(timeline);
   root.appendChild(drawMovies(filteredAndSortedMovies));
 
   if (CURRENT) {
@@ -2756,8 +2731,7 @@ Well, bunch of CSS:
 }
 
 .filters-container::before,
-.filters-container::after,
-.timeline-items::before {
+.filters-container::after {
   content: "";
   position: absolute;
   right: -8rem;
@@ -2835,8 +2809,14 @@ Well, bunch of CSS:
 .sort-container {
   display: flex;
   flex-shrink: 0;
-  align-items: center;
-  gap: var(--space-xs);
+  align-items: stretch;
+}
+
+.sort-container .filter-button {
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-color: var(--muted);
+  transform: none;
 }
 
 .sort-container select {
@@ -2844,7 +2824,7 @@ Well, bunch of CSS:
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--muted);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   color-scheme: dark;
   font: var(--text-sm) var(--mono);
   cursor: pointer;
@@ -2853,6 +2833,10 @@ Well, bunch of CSS:
 
 .sort-container select:focus {
   outline: none;
+}
+
+.sort-container:focus-within select,
+.sort-container:focus-within .filter-button {
   border-color: var(--accent);
 }
 
@@ -2888,139 +2872,6 @@ Well, bunch of CSS:
 
 .filter-tag-remove:hover {
   opacity: 1;
-}
-
-/* * Recently Watched Timeline */
-
-.watch-timeline {
-  margin: 0 0 var(--space-2xl);
-  padding: 0 var(--space-xs);
-}
-
-.timeline-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-md);
-}
-
-.timeline-title {
-  color: var(--subtle);
-  font: var(--font-medium) var(--text-xs) var(--mono);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
-.timeline-items {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--space-md);
-}
-
-.timeline-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.timeline-toggle {
-  padding: 3px 7px;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  font: var(--text-xs) var(--mono);
-  cursor: pointer;
-  transition: color var(--transition-fast);
-}
-
-.timeline-toggle:hover {
-  color: var(--link-hover);
-}
-
-.timeline-toggle:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.timeline-items::before {
-  top: 5px;
-  background: linear-gradient(90deg, var(--accent), var(--rule) 75%, transparent);
-  opacity: 0.55;
-}
-
-.timeline-item {
-  position: relative;
-  min-width: 0;
-  padding-top: var(--space-lg);
-  cursor: pointer;
-}
-
-.timeline-items.expanded {
-  row-gap: var(--space-xl);
-}
-
-.timeline-items.expanded::before {
-  display: none;
-}
-
-.timeline-items.expanded .timeline-item {
-  border-top: 1px solid rgb(var(--accent-rgb) / 0.2);
-}
-
-.timeline-items.expanded .timeline-dot {
-  top: -5px;
-}
-
-.timeline-dot {
-  position: absolute;
-  top: 1px;
-  left: 0;
-  width: 9px;
-  height: 9px;
-  background: var(--bg);
-  border: 2px solid var(--accent);
-  border-radius: 50%;
-  transition: background var(--transition-fast);
-}
-
-.timeline-item:hover .timeline-dot {
-  background: var(--accent);
-}
-
-.timeline-date {
-  margin-bottom: 3px;
-  color: var(--muted);
-  font: var(--text-xs) var(--mono);
-}
-
-.timeline-movie {
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: var(--font-medium);
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: color var(--transition-fast);
-}
-
-.timeline-item:hover .timeline-movie {
-  color: var(--link-hover);
-}
-
-.timeline-rating {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  color: var(--subtle);
-  font: var(--text-xs) var(--mono);
-}
-
-.timeline-rating .rating-glyph {
-  color: var(--coral);
-  font-size: 0.7rem;
 }
 
 /* * Movies Grid */
@@ -3286,75 +3137,20 @@ Well, bunch of CSS:
   margin-top: var(--space-md);
 }
 
-/* * Modal Base */
+/* * Inline filter picker */
 
-.modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(5px);
+.filter-button[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: currentColor;
 }
 
-.modal-content {
-  position: relative;
-  width: 90%;
-  max-width: 480px;
-  max-height: 60vh;
-  padding: var(--space-2xl);
-  background:
-    radial-gradient(circle at 8% 0%, rgb(var(--accent-rgb) / 0.11), transparent 34%),
-    radial-gradient(circle at 92% 100%, rgb(var(--coral-rgb) / 0.065), transparent 36%),
-    color-mix(in srgb, var(--bg) 88%, var(--rule));
-  border: 1px solid rgb(var(--accent-rgb) / 0.2);
-  border-top-color: rgb(var(--accent-rgb) / 0.58);
-  border-bottom-color: rgb(var(--coral-rgb) / 0.42);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 24px 70px color-mix(in srgb, var(--bg) 76%, transparent);
-  overflow-y: auto;
-  overflow-x: hidden;
+#filter-panel {
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--rule);
 }
 
-.modal-close {
-  position: absolute;
-  top: var(--space-md);
-  right: var(--space-md);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  color: var(--subtle);
-  background: var(--highlight);
-  border: 1px solid var(--outline);
-  border-radius: 50%;
-  font-size: 2.25rem;
-  line-height: 1;
-  cursor: pointer;
-  transition: color var(--transition-fast), transform var(--transition-fast);
-}
-
-.modal-close:hover {
-  color: var(--link-hover);
-  background: rgb(var(--accent-rgb) / 0.13);
-  border-color: rgb(var(--accent-rgb) / 0.48);
-  transform: scale(1.08);
-}
-
-.modal-content h2 {
-  margin: 0 0 var(--space-xl);
-  color: var(--bright);
-  font: var(--font-semibold) var(--text-lg) var(--mono);
-  letter-spacing: -0.02em;
-  text-transform: capitalize;
-}
-
-.search,
-.modal-search {
+.search {
   padding: 10px var(--space-md);
   color: var(--bright);
   caret-color: var(--accent);
@@ -3365,44 +3161,59 @@ Well, bunch of CSS:
   transition: border-color var(--transition-base), background var(--transition-base);
 }
 
-.modal-search {
-  width: 95%;
-  margin-bottom: var(--space-md);
+#filter-panel .search {
+  width: 100%;
+  margin-bottom: var(--space-xs);
+  font: var(--text-sm) var(--mono);
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--rule);
+  border-radius: 0;
 }
 
-.modal-search::placeholder {
-  color: var(--muted);
-}
-
-.modal-search:focus {
+#filter-panel .search:focus {
   outline: none;
-  border-color: var(--accent);
-  background: var(--bg);
+  border-bottom-color: var(--accent);
 }
 
-.modal-items {
+.filter-options {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--space-xs);
+  max-height: min(16rem, 35vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-xs);
+  color: var(--subtle);
+  font: var(--text-sm)/1.5 var(--mono);
 }
 
-.modal-item {
-  padding: 10px var(--space-md);
-  border: 1px solid transparent;
+.filter-options button {
+  padding: var(--space-sm);
+  border: 0;
   border-radius: var(--radius-sm);
-  font-size: var(--text-base);
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background var(--transition-fast);
 }
 
-.modal-item:hover {
-  background: var(--rule);
+.filter-options button:hover,
+.filter-options button:focus-visible {
+  background: var(--highlight);
+  color: var(--link-hover);
+  text-decoration: underline;
 }
 
-.modal-item.selected {
+.filter-options button[aria-pressed="true"] {
+  background: var(--highlight-bg);
   color: var(--bright);
-  background: rgb(var(--accent-rgb) / 0.10);
-  border-color: rgb(var(--accent-rgb) / 0.48);
+}
+
+.filter-options button[aria-pressed="true"]::before {
+  content: "✓ ";
+  color: var(--accent);
 }
 
 /* * Scrollbar */
@@ -3471,25 +3282,13 @@ Well, bunch of CSS:
   }
 
   .filters-container::before,
-  .filters-container::after,
-  .timeline-items::before {
+  .filters-container::after {
     right: 0;
     left: 0;
   }
 
-  .timeline-items {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-sm);
-  }
-
   .filter-buttons {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .modal-content {
-    width: 95%;
-    padding: var(--space-lg);
-    border-radius: var(--radius-md);
   }
 }
 #+end_src

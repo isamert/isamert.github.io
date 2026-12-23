@@ -1884,7 +1884,13 @@ This is the code that runs on my computer periodically and exports my watchlist 
 #+end_comment
 
 #+begin_src emacs-lisp :exports none :tangle ~/.emacs.d/load/isamert-blog.el
-;; -*- lexical-binding: t; -*-
+;;; isamert-blog.el --- Blog automation stuff -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; Some functions that I regularly run to keep my blog up to date.
+
+;;; Code:
 
 (require 'im) ;; from my dotfiles
 (require 'dash)
@@ -2027,6 +2033,9 @@ A review block is something like the following:
     (format "<hr><div class=\"org-center\">Discuss this movie with me and tell me %s: <a href=\"mailto:%s?subject=%s\">%s</a></div>"
             (nth (random (length and-tell-me)) and-tell-me)
             mail (url-hexify-string (concat "Re: " movie-title)) mail)))
+
+(provide 'isamert-blog)
+;;; isamert-blog ends here
 #+end_src
 
 #+begin_comment
